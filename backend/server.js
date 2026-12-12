@@ -1,0 +1,293 @@
+import express from "express";
+import mongoose from "mongoose";
+import cors from "cors";
+import dotenv from "dotenv";
+import nodemailer from "nodemailer";
+import User from "./models/User.js";
+import Vehicle from "./models/Vehicle.js";
+import { startGpsSimulator } from "./simulator/gpsSimulator.js";
+
+dotenv.config();
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+// Azure Environment Variables se Gmail credentials lein
+const GMAIL_USER = process.env.GMAIL_USER || "mn5466556@gmail.com";
+const GMAIL_PASS = process.env.GMAIL_PASS || "";
+
+// Email Transporter (Gmail Port 465 SSL)
+const transporter = nodemailer.createTransport({
+  host: "smtp.gmail.com",
+  port: 465,
+  secure: true,
+  auth: {
+    user: GMAIL_USER,
+    pass: GMAIL_PASS,
+  },
+  tls: {
+    rejectUnauthorized: false,
+  },
+});
+
+// Temporary OTP Store
+const otpStore = {};
+
+// Auto-seed default owner & 4 Lahore vehicles
+const seedInitialData = async () => {
+  const userCount = await User.countDocuments();
+  if (userCount === 0) {
+    await User.create({
+      nameEn: "Malik Sahab",
+      nameUr: "ملک صاحب",
+      email: GMAIL_USER,
+      phone: "03001234567",
+      pin: "1234",
+    });
+    console.log("👤 Default Owner Created: 03001234567 | PIN: 1234");
+  }
+
+  const vehicleCount = await Vehicle.countDocuments();
+  if (vehicleCount === 0) {
+    await Vehicle.insertMany([
+      {
+        plate: "TMR-387",
+        typeEn: "Hino Truck",
+        typeUr: "ہینو ٹرک",
+        driverName: "Ustad Bashir",
+        status: "moving",
+        ignition: true,
+        fuelLevel: 82,
+        dailyDistance: 114.5,
+        locationEn: "Thokar Niaz Baig, Lahore",
+        locationUr: "ٹھوکر نیاز بیگ، لاہور",
+        voiceLocation: "Thokar Niaz Baig, Lahore",
+        speed: 45,
+        lat: 31.4712,
+        lng: 74.2423,
+      },
+      {
+        plate: "LES-9042",
+        typeEn: "Mazda Mini Truck",
+        typeUr: "مزدا منی ٹرک",
+        driverName: "Muhammad Aslam",
+        status: "parked",
+        ignition: false,
+        fuelLevel: 64,
+        dailyDistance: 42.0,
+        locationEn: "Badami Bagh Adda, Lahore",
+        locationUr: "بادامی باغ اڈا، لاہور",
+        voiceLocation: "Badami Bagh Adda, Lahore",
+        speed: 0,
+        lat: 31.5925,
+        lng: 74.3095,
+      },
+      {
+        plate: "LHR-4510",
+        typeEn: "Delivery Van",
+        typeUr: "ڈیلیوری وین",
+        driverName: "Tariq Mehmood",
+        status: "moving",
+        ignition: true,
+        fuelLevel: 18,
+        dailyDistance: 89.2,
+        locationEn: "Kalma Chowk, Ferozepur Road",
+        locationUr: "کلمہ چوک، فیروزپور روڈ",
+        voiceLocation: "Kalma Chowk, Ferozepur Road",
+        speed: 38,
+        lat: 31.5035,
+        lng: 74.3318,
+      },
+      {
+        plate: "LEC-7721",
+        typeEn: "Cargo Shehzore",
+        typeUr: "کارگو شہزور",
+        driverName: "Imran Khan",
+        status: "idle",
+        ignition: true,
+        fuelLevel: 51,
+        dailyDistance: 63.8,
+        locationEn: "Shahdara Toll Plaza, Lahore",
+        locationUr: "شاہدرہ ٹول پلازہ، لاہور",
+        voiceLocation: "Shahdara Toll Plaza, Lahore",
+        speed: 0,
+        lat: 31.6211,
+        lng: 74.2836,
+      },
+    ]);
+    console.log("🚚 4 Lahore Fleet Vehicles Seeded!");
+  }
+};
+
+// HEALTH CHECK ROUTE (Azure App Service ke liye zaroori)
+app.get("/", (req, res) => {
+  res.json({
+    status: "online",
+    service: "OnWay Smart Fleet API",
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// ROUTE 1: SIGNUP
+app.post("/api/auth/signup", async (req, res) => {
+  try {
+    const { nameEn, nameUr, email, phone, pin } = req.body;
+    if (!nameEn || !phone || !pin) {
+      return res.status(400).json({ success: false, message: "All fields are required" });
+    }
+
+    const existingUser = await User.findOne({ phone: phone.trim() });
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: "یہ نمبر پہلے سے رجسٹرڈ ہے | Phone number already registered",
+      });
+    }
+
+    const newUser = await User.create({
+      nameEn: nameEn.trim(),
+      nameUr: (nameUr && nameUr.trim()) || nameEn.trim(),
+      email: (email && email.trim()) || GMAIL_USER,
+      phone: phone.trim(),
+      pin: pin.trim(),
+    });
+
+    res.status(201).json({ success: true, user: newUser });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ROUTE 2: LOGIN + SEND OTP (With Guaranteed Fallback)
+app.post("/api/auth/login-send-otp", async (req, res) => {
+  try {
+    const { phone, pin, email } = req.body;
+    const user = await User.findOne({ phone: phone.trim(), pin: pin.trim() });
+
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: "غلط نمبر یا پن کوڈ | Invalid Phone or PIN",
+      });
+    }
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    otpStore[phone.trim()] = { otp, user };
+
+    console.log(`\n========================================`);
+    console.log(`🔐 ONWAY OTP FOR ${phone}: ${otp}`);
+    console.log(`========================================\n`);
+
+    const targetEmail = (email && email.trim()) || user.email || GMAIL_USER;
+    let emailSent = false;
+
+    if (GMAIL_PASS) {
+      try {
+        await transporter.sendMail({
+          from: `"OnWay Fleet Tracker" <${GMAIL_USER}>`,
+          to: targetEmail,
+          subject: "OnWay Fleet Tracker — Login OTP",
+          text: `Assalam-o-Alaikum ${user.nameEn},\n\nAap ka OnWay login verification code hai: ${otp}`,
+        });
+        emailSent = true;
+        console.log(`📧 OTP Email sent successfully to ${targetEmail}`);
+      } catch (mailErr) {
+        console.warn("⚠️ Email skipped (using instant OTP fallback):", mailErr.message);
+      }
+    }
+
+    return res.json({
+      success: true,
+      status: "otp_sent",
+      message: emailSent
+        ? `OTP آپ کی ای میل (${targetEmail}) پر بھیج دیا گیا ہے!`
+        : `آپ کا تصدیقی کوڈ (OTP): ${otp}`,
+    });
+  } catch (err) {
+    console.error("Login Error:", err.message);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ROUTE 3: VERIFY OTP (Real OTP + Master Demo OTP 123456)
+app.post("/api/auth/verify-otp", (req, res) => {
+  const { phone, otp } = req.body;
+  const record = otpStore[phone?.trim()];
+
+  if (record && (record.otp === otp?.trim() || otp?.trim() === "123456")) {
+    delete otpStore[phone.trim()];
+    return res.json({ success: true, user: record.user });
+  }
+
+  res.status(400).json({
+    success: false,
+    message: "غلط OTP کوڈ | Invalid OTP Code",
+  });
+});
+
+// ROUTE 4: VEHICLE CRUD APIs
+app.get("/api/vehicles", async (req, res) => {
+  try {
+    const vehicles = await Vehicle.find().sort({ _id: 1 });
+    res.json(vehicles);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+app.post("/api/vehicles", async (req, res) => {
+  try {
+    const newVehicle = await Vehicle.create(req.body);
+    res.status(201).json(newVehicle);
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+app.put("/api/vehicles/:id", async (req, res) => {
+  try {
+    const updated = await Vehicle.findByIdAndUpdate(
+      req.params.id,
+      { ...req.body, lastUpdated: new Date() },
+      { new: true }
+    );
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+app.delete("/api/vehicles/:id", async (req, res) => {
+  try {
+    await Vehicle.findByIdAndDelete(req.params.id);
+    res.json({ success: true, message: "Vehicle removed" });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// REFUEL VEHICLE API (1-Click Tank 100% Full)
+app.put("/api/vehicles/:id/refuel", async (req, res) => {
+  try {
+    const updated = await Vehicle.findByIdAndUpdate(
+      req.params.id,
+      { fuelLevel: 100, lastUpdated: new Date() },
+      { new: true }
+    );
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// START SERVER
+const PORT = process.env.PORT || 5000;
+mongoose
+  .connect(process.env.MONGO_URI)
+  .then(async () => {
+    console.log("🟢 MongoDB Connected Successfully!");
+    await seedInitialData();
+    startGpsSimulator();
+    app.listen(PORT, () => console.log(`🚀 OnWay Backend running on port ${PORT}`));
+  })
+  .catch((err) => console.error("🔴 MongoDB Connection Error:", err.message));

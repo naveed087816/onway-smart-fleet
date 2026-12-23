@@ -6,6 +6,7 @@ import nodemailer from "nodemailer";
 import User from "./models/User.js";
 import Vehicle from "./models/Vehicle.js";
 import { startGpsSimulator } from "./simulator/gpsSimulator.js";
+import { startGpsTcpServer } from "./tcpServer.js";
 
 dotenv.config();
 const app = express();
@@ -56,6 +57,8 @@ const seedInitialData = async () => {
         typeUr: "ہینو ٹرک",
         driverName: "Ustad Bashir",
         status: "moving",
+        isOnline: true,
+        dataSource: "simulator",
         ignition: true,
         fuelLevel: 82,
         dailyDistance: 114.5,
@@ -72,6 +75,8 @@ const seedInitialData = async () => {
         typeUr: "مزدا منی ٹرک",
         driverName: "Muhammad Aslam",
         status: "parked",
+        isOnline: true,
+        dataSource: "simulator",
         ignition: false,
         fuelLevel: 64,
         dailyDistance: 42.0,
@@ -88,6 +93,8 @@ const seedInitialData = async () => {
         typeUr: "ڈیلیوری وین",
         driverName: "Tariq Mehmood",
         status: "moving",
+        isOnline: true,
+        dataSource: "simulator",
         ignition: true,
         fuelLevel: 18,
         dailyDistance: 89.2,
@@ -104,6 +111,8 @@ const seedInitialData = async () => {
         typeUr: "کارگو شہزور",
         driverName: "Imran Khan",
         status: "idle",
+        isOnline: true,
+        dataSource: "simulator",
         ignition: true,
         fuelLevel: 51,
         dailyDistance: 63.8,
@@ -280,6 +289,83 @@ app.put("/api/vehicles/:id/refuel", async (req, res) => {
   }
 });
 
+// ROUTE 5: REAL GPS TRACKER HTTP WEBHOOK (IMEI se live update)
+app.post("/api/gps/update", async (req, res) => {
+  try {
+    const { imei, lat, lng, speed = 0, ignition, fuelLevel, locationEn, locationUr } = req.body;
+
+    if (!imei || lat === undefined || lng === undefined) {
+      return res.status(400).json({
+        success: false,
+        message: "imei, lat, and lng are required",
+      });
+    }
+
+    const vehicle = await Vehicle.findOne({ imei: String(imei).trim() });
+    if (!vehicle) {
+      return res.status(404).json({
+        success: false,
+        message: `No vehicle found with IMEI: ${imei}`,
+      });
+    }
+
+    const numericSpeed = Number(speed) || 0;
+    const newIgnition = ignition !== undefined ? Boolean(ignition) : numericSpeed > 0;
+    const newStatus = numericSpeed > 2 ? "moving" : newIgnition ? "idle" : "parked";
+
+    const updatedPoint = {
+      locationEn: locationEn || `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`,
+      locationUr: locationUr || `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`,
+      speed: numericSpeed,
+      lat: Number(lat),
+      lng: Number(lng),
+      timestamp: new Date(),
+    };
+
+    const updatedVehicle = await Vehicle.findByIdAndUpdate(
+      vehicle._id,
+      {
+        lat: Number(lat),
+        lng: Number(lng),
+        speed: numericSpeed,
+        ignition: newIgnition,
+        status: newStatus,
+        isOnline: true,
+        dataSource: "hardware",
+        ...(fuelLevel !== undefined ? { fuelLevel: Number(fuelLevel) } : {}),
+        ...(locationEn ? { locationEn, voiceLocation: locationEn } : {}),
+        ...(locationUr ? { locationUr } : {}),
+        lastUpdated: new Date(),
+        $push: {
+          routeHistory: {
+            $each: [updatedPoint],
+            $slice: -100, // Last 100 points rakhein taa ke DB heavy na ho
+          },
+        },
+      },
+      { new: true }
+    );
+
+    res.json({ success: true, vehicle: updatedVehicle });
+  } catch (err) {
+    console.error("GPS Update Error:", err.message);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// BACKGROUND JOB: Offline Vehicle Detection (har 60 second)
+setInterval(async () => {
+  try {
+    const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
+    await Vehicle.updateMany(
+      { lastUpdated: { $lt: twoMinutesAgo }, isOnline: true },
+      { $set: { isOnline: false } }
+    );
+  } catch (err) {
+    console.error("Offline check error:", err.message);
+  }
+}, 60 * 1000);
+
 // START SERVER
 const PORT = process.env.PORT || 5000;
 mongoose
@@ -287,7 +373,16 @@ mongoose
   .then(async () => {
     console.log("🟢 MongoDB Connected Successfully!");
     await seedInitialData();
-    startGpsSimulator();
+
+    if (process.env.ENABLE_SIMULATOR !== "false") {
+      startGpsSimulator();
+      console.log("🧪 GPS Simulator: ON");
+    } else {
+      console.log("📡 GPS Simulator: OFF (Hardware Mode Active)");
+    }
+
+    startGpsTcpServer();
+
     app.listen(PORT, () => console.log(`🚀 OnWay Backend running on port ${PORT}`));
   })
   .catch((err) => console.error("🔴 MongoDB Connection Error:", err.message));

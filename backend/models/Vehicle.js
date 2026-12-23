@@ -14,6 +14,8 @@ const routePointSchema = new mongoose.Schema(
 
 const vehicleSchema = new mongoose.Schema({
   plate: { type: String, required: true, unique: true },
+  // Physical GPS Tracker ke liye unique 15-digit IMEI
+  imei: { type: String, unique: true, sparse: true, trim: true },
   typeEn: { type: String, required: true },
   typeUr: { type: String, required: true },
   driverName: { type: String, default: "Ustad Bashir" },
@@ -21,6 +23,12 @@ const vehicleSchema = new mongoose.Schema({
     type: String,
     enum: ["moving", "idle", "parked"],
     default: "parked",
+  },
+  isOnline: { type: Boolean, default: true },
+  dataSource: {
+    type: String,
+    enum: ["simulator", "hardware"],
+    default: "simulator",
   },
   ignition: { type: Boolean, default: false },
   fuelLevel: { type: Number, default: 75, min: 0, max: 100 },

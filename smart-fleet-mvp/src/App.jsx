@@ -29,7 +29,7 @@ export default function App() {
   const [savingImei, setSavingImei] = useState(false);
 
   // Smart Alerts & Auto Voice States
-  const [autoVoiceAlerts, setAutoVoiceAlerts] = useState(true);
+  const [autoVoiceAlerts, setAutoVoiceAlerts] = useState(false);
   const [activeAlerts, setActiveAlerts] = useState([]);
   const alertedKeysRef = useRef(new Set());
 

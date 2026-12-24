@@ -11,7 +11,7 @@ import {
   speakVehicleStatus,
 } from "./utils/voiceHelper";
 
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_BASE = import.meta.env.VITE_API_URL || "https://onway-smart-fleet.vercel.app";
 
 export default function App() {
   const [user, setUser] = useState(null);

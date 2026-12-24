@@ -19,18 +19,12 @@ const GMAIL_PASS = process.env.EMAIL_PASS || process.env.GMAIL_PASS || "";
 
 // Email Transporter (Gmail Port 465 SSL)
 const transporter = nodemailer.createTransport({
-  host: "smtp.gmail.com",
-  port: 465,
-  secure: true,
+  service: "gmail",
   auth: {
     user: GMAIL_USER,
     pass: GMAIL_PASS,
   },
-  tls: {
-    rejectUnauthorized: false,
-  },
 });
-
 // Temporary OTP Store
 const otpStore = {};
 

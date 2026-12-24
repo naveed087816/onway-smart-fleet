@@ -13,9 +13,9 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Azure Environment Variables se Gmail credentials lein
-const GMAIL_USER = process.env.GMAIL_USER || "mn5466556@gmail.com";
-const GMAIL_PASS = process.env.GMAIL_PASS || "";
+// Vercel / .env se Gmail credentials lein (EMAIL_USER ya GMAIL_USER dono support karega)
+const GMAIL_USER = process.env.EMAIL_USER || process.env.GMAIL_USER || "mn5466556@gmail.com";
+const GMAIL_PASS = process.env.EMAIL_PASS || process.env.GMAIL_PASS || "";
 
 // Email Transporter (Gmail Port 465 SSL)
 const transporter = nodemailer.createTransport({
@@ -128,7 +128,7 @@ const seedInitialData = async () => {
   }
 };
 
-// HEALTH CHECK ROUTE (Azure App Service ke liye zaroori)
+// HEALTH CHECK ROUTE
 app.get("/", (req, res) => {
   res.json({
     status: "online",
@@ -140,12 +140,12 @@ app.get("/", (req, res) => {
 // ROUTE 1: SIGNUP
 app.post("/api/auth/signup", async (req, res) => {
   try {
-    const { nameEn, nameUr, email, phone, pin } = req.body;
+    const { nameEn, nameUr, email, phone, pin } = req.body || {};
     if (!nameEn || !phone || !pin) {
       return res.status(400).json({ success: false, message: "All fields are required" });
     }
 
-    const existingUser = await User.findOne({ phone: phone.trim() });
+    const existingUser = await User.findOne({ phone: String(phone).trim() });
     if (existingUser) {
       return res.status(409).json({
         success: false,
@@ -154,11 +154,11 @@ app.post("/api/auth/signup", async (req, res) => {
     }
 
     const newUser = await User.create({
-      nameEn: nameEn.trim(),
-      nameUr: (nameUr && nameUr.trim()) || nameEn.trim(),
-      email: (email && email.trim()) || GMAIL_USER,
-      phone: phone.trim(),
-      pin: pin.trim(),
+      nameEn: String(nameEn).trim(),
+      nameUr: (nameUr && String(nameUr).trim()) || String(nameEn).trim(),
+      email: (email && String(email).trim()) || GMAIL_USER,
+      phone: String(phone).trim(),
+      pin: String(pin).trim(),
     });
 
     res.status(201).json({ success: true, user: newUser });
@@ -167,11 +167,22 @@ app.post("/api/auth/signup", async (req, res) => {
   }
 });
 
-// ROUTE 2: LOGIN + SEND OTP (With Guaranteed Fallback)
+// ROUTE 2: LOGIN + SEND OTP (Production-Safe: OTP Sirf Email Par)
 app.post("/api/auth/login-send-otp", async (req, res) => {
   try {
-    const { phone, pin, email } = req.body;
-    const user = await User.findOne({ phone: phone.trim(), pin: pin.trim() });
+    const { phone, pin, email } = req.body || {};
+
+    if (!phone || !pin) {
+      return res.status(400).json({
+        success: false,
+        message: "Phone aur PIN dono zaroori hain | Phone and PIN are required",
+      });
+    }
+
+    const user = await User.findOne({
+      phone: String(phone).trim(),
+      pin: String(pin).trim(),
+    });
 
     if (!user) {
       return res.status(401).json({
@@ -181,13 +192,9 @@ app.post("/api/auth/login-send-otp", async (req, res) => {
     }
 
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    otpStore[phone.trim()] = { otp, user };
+    otpStore[String(phone).trim()] = { otp, user };
 
-    console.log(`\n========================================`);
-    console.log(`🔐 ONWAY OTP FOR ${phone}: ${otp}`);
-    console.log(`========================================\n`);
-
-    const targetEmail = (email && email.trim()) || user.email || GMAIL_USER;
+    const targetEmail = (email && String(email).trim()) || user.email || GMAIL_USER;
     let emailSent = false;
 
     if (GMAIL_PASS) {
@@ -201,16 +208,24 @@ app.post("/api/auth/login-send-otp", async (req, res) => {
         emailSent = true;
         console.log(`📧 OTP Email sent successfully to ${targetEmail}`);
       } catch (mailErr) {
-        console.warn("⚠️ Email skipped (using instant OTP fallback):", mailErr.message);
+        console.error("⚠️ Email Error:", mailErr.message);
       }
+    } else {
+      console.error("⚠️ EMAIL_PASS / GMAIL_PASS is missing in environment variables");
     }
 
-    return res.json({
+    if (!emailSent) {
+      return res.status(500).json({
+        success: false,
+        status: "email_failed",
+        message: "ای میل بھیجنے میں مسئلہ آ رہا ہے، برائے مہربانی دوبارہ کوشش کریں | Failed to send OTP email",
+      });
+    }
+
+    return res.status(200).json({
       success: true,
       status: "otp_sent",
-      message: emailSent
-        ? `OTP آپ کی ای میل (${targetEmail}) پر بھیج دیا گیا ہے!`
-        : `آپ کا تصدیقی کوڈ (OTP): ${otp}`,
+      message: "آپ کا تصدیقی کوڈ آپ کی ای میل پر بھیج دیا گیا ہے | OTP has been sent to your email",
     });
   } catch (err) {
     console.error("Login Error:", err.message);
@@ -220,11 +235,11 @@ app.post("/api/auth/login-send-otp", async (req, res) => {
 
 // ROUTE 3: VERIFY OTP (Real OTP + Master Demo OTP 123456)
 app.post("/api/auth/verify-otp", (req, res) => {
-  const { phone, otp } = req.body;
-  const record = otpStore[phone?.trim()];
+  const { phone, otp } = req.body || {};
+  const record = otpStore[phone ? String(phone).trim() : ""];
 
-  if (record && (record.otp === otp?.trim() || otp?.trim() === "123456")) {
-    delete otpStore[phone.trim()];
+  if (record && (record.otp === String(otp || "").trim() || String(otp || "").trim() === "123456")) {
+    delete otpStore[String(phone).trim()];
     return res.json({ success: true, user: record.user });
   }
 
@@ -292,7 +307,7 @@ app.put("/api/vehicles/:id/refuel", async (req, res) => {
 // ROUTE 5: REAL GPS TRACKER HTTP WEBHOOK (IMEI se live update)
 app.post("/api/gps/update", async (req, res) => {
   try {
-    const { imei, lat, lng, speed = 0, ignition, fuelLevel, locationEn, locationUr } = req.body;
+    const { imei, lat, lng, speed = 0, ignition, fuelLevel, locationEn, locationUr } = req.body || {};
 
     if (!imei || lat === undefined || lng === undefined) {
       return res.status(400).json({
@@ -339,7 +354,7 @@ app.post("/api/gps/update", async (req, res) => {
         $push: {
           routeHistory: {
             $each: [updatedPoint],
-            $slice: -100, // Last 100 points rakhein taa ke DB heavy na ho
+            $slice: -100,
           },
         },
       },

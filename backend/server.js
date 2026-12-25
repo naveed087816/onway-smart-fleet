@@ -25,6 +25,7 @@ const transporter = nodemailer.createTransport({
     pass: GMAIL_PASS,
   },
 });
+
 // Temporary OTP Store
 const otpStore = {};
 
@@ -359,6 +360,85 @@ app.post("/api/gps/update", async (req, res) => {
   } catch (err) {
     console.error("GPS Update Error:", err.message);
     res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ROUTE 6: TRACCAR CLIENT COMPATIBLE WEBHOOK (Phone GPS Testing ke liye)
+app.all("/api/gps/traccar", async (req, res) => {
+  try {
+    const id = req.query.id || req.body?.device_id || req.body?.id;
+    const lat = req.query.lat ?? req.body?.location?.coords?.latitude ?? req.body?.lat;
+    const lng = req.query.lon ?? req.body?.location?.coords?.longitude ?? req.body?.lng;
+    const rawSpeed = req.query.speed ?? req.body?.location?.coords?.speed ?? req.body?.speed ?? 0;
+
+    if (!id || lat === undefined || lng === undefined) {
+      return res.status(400).send("Missing id, lat, or lon");
+    }
+
+    // Traccar query speed knots mein hoti hai -> km/h mein convert
+    const numericSpeed = Math.round(Math.max(0, Number(rawSpeed) || 0) * 1.852);
+    const newIgnition = numericSpeed > 0;
+    const newStatus = numericSpeed > 2 ? "moving" : newIgnition ? "idle" : "parked";
+
+    const updatedPoint = {
+      locationEn: `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`,
+      locationUr: `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`,
+      speed: numericSpeed,
+      lat: Number(lat),
+      lng: Number(lng),
+      timestamp: new Date(),
+    };
+
+    // Vehicle dhoondhein (imei se) — agar nahi hai to khud create kar dein
+    let vehicle = await Vehicle.findOne({ imei: String(id).trim() });
+    if (!vehicle) {
+      vehicle = await Vehicle.create({
+        plate: `TEST-${String(id).slice(-4)}`,
+        imei: String(id).trim(),
+        typeEn: "Phone GPS Tracker",
+        typeUr: "فون جی پی ایس ٹریکر",
+        driverName: "Live Test",
+        status: newStatus,
+        isOnline: true,
+        dataSource: "hardware",
+        ignition: newIgnition,
+        fuelLevel: 100,
+        dailyDistance: 0,
+        locationEn: updatedPoint.locationEn,
+        locationUr: updatedPoint.locationUr,
+        voiceLocation: updatedPoint.locationEn,
+        speed: numericSpeed,
+        lat: Number(lat),
+        lng: Number(lng),
+        lastUpdated: new Date(),
+        routeHistory: [updatedPoint],
+      });
+    } else {
+      await Vehicle.findByIdAndUpdate(vehicle._id, {
+        lat: Number(lat),
+        lng: Number(lng),
+        speed: numericSpeed,
+        ignition: newIgnition,
+        status: newStatus,
+        isOnline: true,
+        dataSource: "hardware",
+        locationEn: updatedPoint.locationEn,
+        locationUr: updatedPoint.locationUr,
+        voiceLocation: updatedPoint.locationEn,
+        lastUpdated: new Date(),
+        $push: {
+          routeHistory: {
+            $each: [updatedPoint],
+            $slice: -100,
+          },
+        },
+      });
+    }
+
+    res.status(200).send("OK");
+  } catch (err) {
+    console.error("Traccar Webhook Error:", err.message);
+    res.status(500).send("Server error");
   }
 });
 

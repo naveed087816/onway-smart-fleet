@@ -12,6 +12,7 @@ dotenv.config();
 const app = express();
 app.use(cors());
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
 // Vercel / .env se Gmail credentials lein (EMAIL_USER ya GMAIL_USER dono support karega)
 const GMAIL_USER = process.env.EMAIL_USER || process.env.GMAIL_USER || "mn5466556@gmail.com";
@@ -366,13 +367,45 @@ app.post("/api/gps/update", async (req, res) => {
 // ROUTE 6: TRACCAR CLIENT COMPATIBLE WEBHOOK (Phone GPS Testing ke liye)
 app.all("/api/gps/traccar", async (req, res) => {
   try {
-    const id = req.query.id || req.body?.device_id || req.body?.id;
-    const lat = req.query.lat ?? req.body?.location?.coords?.latitude ?? req.body?.lat;
-    const lng = req.query.lon ?? req.body?.location?.coords?.longitude ?? req.body?.lng;
-    const rawSpeed = req.query.speed ?? req.body?.location?.coords?.speed ?? req.body?.speed ?? 0;
+    const body = req.body || {};
+    const coords = body.location?.coords || body.coords || {};
+
+    const id =
+      req.query.id ||
+      req.query.device_id ||
+      body.device_id ||
+      body.id ||
+      body.imei;
+
+    const lat =
+      req.query.lat ??
+      req.query.latitude ??
+      coords.latitude ??
+      body.lat ??
+      body.latitude;
+
+    const lng =
+      req.query.lon ??
+      req.query.lng ??
+      req.query.longitude ??
+      coords.longitude ??
+      body.lon ??
+      body.lng ??
+      body.longitude;
+
+    const rawSpeed =
+      req.query.speed ??
+      coords.speed ??
+      body.speed ??
+      0;
 
     if (!id || lat === undefined || lng === undefined) {
-      return res.status(400).send("Missing id, lat, or lon");
+      console.log("Traccar 400 Debug:", { query: req.query, body: req.body });
+      return res.status(400).json({
+        error: "Missing id, lat, or lon",
+        receivedQuery: req.query,
+        receivedBody: req.body,
+      });
     }
 
     // Traccar query speed knots mein hoti hai -> km/h mein convert

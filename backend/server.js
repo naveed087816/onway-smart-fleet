@@ -4,6 +4,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 import User from "./models/User.js";
+import Order from "./models/Order.js";
 import Vehicle from "./models/Vehicle.js";
 import { startGpsSimulator } from "./simulator/gpsSimulator.js";
 import { startGpsTcpServer } from "./tcpServer.js";
@@ -487,7 +488,77 @@ setInterval(async () => {
     console.error("Offline check error:", err.message);
   }
 }, 60 * 1000);
+// ==========================================
+// ROUTE 7: E-37 SANDBOX PAYMENT & E-36 ADMIN ORDERS
+// ==========================================
 
+// E-37: Test Payment / Sign-Up Success (Order save in MongoDB)
+app.post("/api/orders/sandbox", async (req, res) => {
+  try {
+    const {
+      customerName,
+      phone,
+      planName,
+      vehiclesCount,
+      amountPkr,
+      paymentMethod,
+    } = req.body || {};
+
+    if (!customerName || !phone || !planName) {
+      return res.status(400).json({
+        success: false,
+        message: "customerName, phone aur planName zaroori hain",
+      });
+    }
+
+    const orderId = `ONW-${Date.now().toString().slice(-6)}`;
+
+    const newOrder = await Order.create({
+      orderId,
+      customerName: String(customerName).trim(),
+      phone: String(phone).trim(),
+      planName: String(planName).trim(),
+      vehiclesCount: Number(vehiclesCount) || 1,
+      amountPkr: Number(amountPkr) || 1500,
+      paymentMethod: paymentMethod || "Sandbox",
+      status: "Paid (Sandbox)",
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Test payment successful!",
+      order: newOrder,
+    });
+  } catch (err) {
+    console.error("Sandbox Order Error:", err.message);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// E-36: Admin Dashboard ke liye saare subscription orders
+app.get("/api/orders", async (req, res) => {
+  try {
+    const orders = await Order.find().sort({ createdAt: -1 });
+    res.json(orders);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// E-36: Admin ke liye order status update (e.g., Paid -> Active)
+app.patch("/api/orders/:id/status", async (req, res) => {
+  try {
+    const { status } = req.body || {};
+    const updated = await Order.findByIdAndUpdate(
+      req.params.id,
+      { status },
+      { new: true }
+    );
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
 // START SERVER
 const PORT = process.env.PORT || 5000;
 mongoose

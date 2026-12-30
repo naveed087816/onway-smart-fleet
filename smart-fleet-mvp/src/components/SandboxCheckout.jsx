@@ -9,7 +9,7 @@ export default function SandboxCheckout({ onSuccess }) {
     phone: "",
     planName: "Pro Fleet (Monthly)",
     vehiclesCount: 3,
-    amountPkr: 4500,
+    amountPkr: 6000,
     paymentMethod: "JazzCash",
   });
   const [loading, setLoading] = useState(false);
@@ -18,11 +18,11 @@ export default function SandboxCheckout({ onSuccess }) {
   const handlePlanChange = (e) => {
     const val = e.target.value;
     if (val === "Basic (Monthly)") {
-      setForm({ ...form, planName: val, vehiclesCount: 1, amountPkr: 1500 });
+      setForm({ ...form, planName: val, vehiclesCount: 1, amountPkr: 2000 });
     } else if (val === "Pro Fleet (Monthly)") {
-      setForm({ ...form, planName: val, vehiclesCount: 3, amountPkr: 4500 });
+      setForm({ ...form, planName: val, vehiclesCount: 3, amountPkr: 6000 });
     } else {
-      setForm({ ...form, planName: val, vehiclesCount: 10, amountPkr: 12000 });
+      setForm({ ...form, planName: val, vehiclesCount: 10, amountPkr: 20000 });
     }
   };
 
@@ -139,7 +139,7 @@ export default function SandboxCheckout({ onSuccess }) {
         💳 OnWay Sign-Up &amp; Test Payment
       </h2>
       <p style={{ fontSize: 13, color: "#64748b", marginBottom: 16 }}>
-        Sandbox Mode — koi real paisay deduct nahi honge.
+        Sandbox Mode — koi real paisay deduct nahi honge (Rs. 2,000 / vehicle).
       </p>
 
       <label style={{ fontSize: 13, fontWeight: 600 }}>Full Name</label>
@@ -185,13 +185,13 @@ export default function SandboxCheckout({ onSuccess }) {
         }}
       >
         <option value="Basic (Monthly)">
-          Basic — 1 Vehicle (Rs. 1,500/mo)
+          Basic — 1 Vehicle (Rs. 2,000/mo)
         </option>
         <option value="Pro Fleet (Monthly)">
-          Pro Fleet — 3 Vehicles (Rs. 4,500/mo)
+          Pro Fleet — 3 Vehicles (Rs. 6,000/mo)
         </option>
         <option value="Enterprise (Monthly)">
-          Enterprise — 10 Vehicles (Rs. 12,000/mo)
+          Enterprise — 10 Vehicles (Rs. 20,000/mo)
         </option>
       </select>
 

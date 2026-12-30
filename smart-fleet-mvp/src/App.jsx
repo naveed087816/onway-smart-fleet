@@ -3,6 +3,8 @@ import "./App.css";
 import LoginScreen from "./components/LoginScreen";
 import MapVoiceView from "./components/MapVoiceView";
 import FullFleetMap from "./components/FullFleetMap";
+import AdminDashboard from "./components/AdminDashboard";
+import SandboxCheckout from "./components/SandboxCheckout";
 import RouteReportView from "./components/RouteReportView";
 import {
   formatTimeAgo,
@@ -22,6 +24,8 @@ export default function App() {
   const [reportVehicleId, setReportVehicleId] = useState(null);
   const [speakingId, setSpeakingId] = useState(null);
   const [refuelingId, setRefuelingId] = useState(null);
+  const [showAdmin, setShowAdmin] = useState(false);
+  const [showCheckout, setShowCheckout] = useState(false);
 
   // GPS Tracker IMEI Edit States
   const [editingImeiId, setEditingImeiId] = useState(null);
@@ -112,6 +116,33 @@ export default function App() {
 
   if (!user) {
     return <LoginScreen onLogin={(loggedInUser) => setUser(loggedInUser)} />;
+  }
+
+  // E-36: Store / Admin Dashboard
+  if (showAdmin) {
+    return <AdminDashboard onBack={() => setShowAdmin(false)} />;
+  }
+
+  // E-37: Test Payment / Sign-Up Checkout
+  if (showCheckout) {
+    return (
+      <div style={{ padding: 16 }}>
+        <button
+          onClick={() => setShowCheckout(false)}
+          style={{
+            padding: "8px 14px",
+            borderRadius: 8,
+            border: "1px solid #cbd5e1",
+            background: "#fff",
+            cursor: "pointer",
+            fontWeight: 700,
+          }}
+        >
+          ← {lang === "ur" ? "واپس" : "Back"}
+        </button>
+        <SandboxCheckout />
+      </div>
+    );
   }
 
   // 1. Single Vehicle Map View
@@ -233,7 +264,42 @@ export default function App() {
             {lang === "ur" ? "OnWay — آن وے ٹریکر" : "OnWay Fleet Tracker"}
           </h1>
         </div>
-        <div className="top-actions" style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+        <div
+          className="top-actions"
+          style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}
+        >
+          <button
+            onClick={() => setShowCheckout(true)}
+            style={{
+              padding: "7px 12px",
+              borderRadius: "20px",
+              border: "none",
+              fontWeight: "700",
+              fontSize: "12px",
+              cursor: "pointer",
+              background: "#15803d",
+              color: "#ffffff",
+            }}
+          >
+            💳 {lang === "ur" ? "پلان خریدیں" : "Buy Plan"}
+          </button>
+
+          <button
+            onClick={() => setShowAdmin(true)}
+            style={{
+              padding: "7px 12px",
+              borderRadius: "20px",
+              border: "none",
+              fontWeight: "700",
+              fontSize: "12px",
+              cursor: "pointer",
+              background: "#0f2537",
+              color: "#ffffff",
+            }}
+          >
+            🛠️ Admin
+          </button>
+
           <button
             onClick={() => setAutoVoiceAlerts(!autoVoiceAlerts)}
             style={{

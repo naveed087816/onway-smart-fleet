@@ -16,7 +16,14 @@ import {
 const API_BASE = import.meta.env.VITE_API_URL || "https://onway-smart-fleet.vercel.app";
 
 export default function App() {
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem("onway_user");
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [lang, setLang] = useState("ur");
   const [vehicles, setVehicles] = useState([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
@@ -115,7 +122,14 @@ export default function App() {
   }, [user, autoVoiceAlerts, lang]);
 
   if (!user) {
-    return <LoginScreen onLogin={(loggedInUser) => setUser(loggedInUser)} />;
+    return (
+      <LoginScreen
+        onLogin={(loggedInUser) => {
+          localStorage.setItem("onway_user", JSON.stringify(loggedInUser));
+          setUser(loggedInUser);
+        }}
+      />
+    );
   }
 
   // E-36: Store / Admin Dashboard
@@ -330,7 +344,10 @@ export default function App() {
           </button>
           <button
             className="btn-logout-mini"
-            onClick={() => setUser(null)}
+            onClick={() => {
+              localStorage.removeItem("onway_user");
+              setUser(null);
+            }}
             title="Logout"
           >
             🚪
